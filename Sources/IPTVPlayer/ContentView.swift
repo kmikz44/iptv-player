@@ -39,6 +39,8 @@ struct Theme: Identifiable {
 struct ContentView: View {
     @EnvironmentObject var store: PlaylistStore
     @AppStorage("theme") private var themeId = "metallicSilver"
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var categoryWidth: CGFloat { sizeClass == .regular ? 240 : 118 }
     private var theme: Theme { Theme.named(themeId) }
     private var bg: Color { theme.bg }
     private var panel: Color { theme.panel }
@@ -175,7 +177,7 @@ struct ContentView: View {
 
     var twoColumns: some View {
         HStack(alignment: .top, spacing: 8) {
-            categoryList.frame(width: 118)
+            categoryList.frame(width: categoryWidth)
             channelList
         }
     }
@@ -465,7 +467,7 @@ struct VodView: View {
                             .onTapGesture { Task { await loadItems(c.category_id) } }
                     }
                 }
-            }.frame(width: 118)
+            }.frame(width: 200)
             ScrollView {
                 if items.isEmpty { Text(status).foregroundStyle(.gray).padding(.top, 30) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 12) {
@@ -535,7 +537,7 @@ struct SeriesView: View {
                             .onTapGesture { Task { await loadItems(c.category_id) } }
                     }
                 }
-            }.frame(width: 118)
+            }.frame(width: 200)
             ScrollView {
                 if !episodes.isEmpty {
                     Button("‹ Back to series") { episodes = [] }
