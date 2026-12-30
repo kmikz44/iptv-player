@@ -64,6 +64,7 @@ final class PlaylistStore: ObservableObject {
     @AppStorage("xtreamUsername") var xtreamUsername = ""
     @AppStorage("xtreamPassword") var xtreamPassword = ""
     @AppStorage("externalEPGURL") var externalEPGURL = ""
+    @AppStorage("streamFormat") var streamFormat = "m3u8"  // m3u8 (HLS) or ts
 
     var xtreamPlaylistURL: String {
         var server = xtreamServer.trimmingCharacters(in: .whitespaces)
@@ -71,7 +72,19 @@ final class PlaylistStore: ObservableObject {
         if !server.hasPrefix("http") { server = "http://" + server }
         let u = xtreamUsername.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? xtreamUsername
         let pw = xtreamPassword.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? xtreamPassword
-        return "\(server)/get.php?username=\(u)&password=\(pw)&type=m3u_plus&output=ts"
+        return "\(server)/get.php?username=\(u)&password=\(pw)&type=m3u_plus&output=\(streamFormat)"
+    }
+    /// Convert a live Xtream URL between .ts and .m3u8 (HLS) per chosen format.
+    func formattedURL(_ raw: String) -> URL? {
+        var u = raw
+        if u.contains("/live/") {
+            if streamFormat == "m3u8", u.hasSuffix(".ts") {
+                u = String(u.dropLast(3)) + ".m3u8"
+            } else if streamFormat == "ts", u.hasSuffix(".m3u8") {
+                u = String(u.dropLast(5)) + ".ts"
+            }
+        }
+        return URL(string: u)
     }
     func loadXtream() async {
         guard !xtreamServer.isEmpty, !xtreamUsername.isEmpty else {

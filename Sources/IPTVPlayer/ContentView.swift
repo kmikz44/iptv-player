@@ -312,7 +312,7 @@ struct ContentView: View {
     func play(_ ch: Channel) {
         current = ch
         player?.pause()
-        if let url = URL(string: ch.url) {
+        if let url = store.formattedURL(ch.url) {
             let p = AVPlayer(url: url); player = p; p.play()
         }
     }
@@ -342,6 +342,14 @@ struct SettingsView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Password", text: $store.xtreamPassword)
                     Button("Connect") { Task { await store.loadXtream() } }
+                }
+                Section("Stream format") {
+                    Picker("Format", selection: $store.streamFormat) {
+                        Text("HLS (.m3u8) — recommended").tag("m3u8")
+                        Text("TS (.ts)").tag("ts")
+                    }.pickerStyle(.inline)
+                    Text("HLS plays best on iPhone/iPad. Switch to TS only if your provider requires it, then reconnect.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("External EPG (XMLTV)") {
                     TextField("EPG URL (.xml or .xml.gz)", text: $store.externalEPGURL)
