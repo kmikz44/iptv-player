@@ -1,0 +1,24 @@
+name: IPTVPlayer
+options:
+  bundleIdPrefix: com.catalin
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  IPTVPlayer:
+    type: application
+    platform: iOS
+    sources: [Sources/IPTVPlayer]
+    info:
+      path: Sources/IPTVPlayer/Info.plist
+      properties:
+        UILaunchStoryboardName: ""
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.catalin.iptvplayer
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
