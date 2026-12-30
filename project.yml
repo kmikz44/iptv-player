@@ -12,6 +12,7 @@ targets:
       path: Sources/IPTVPlayer/Info.plist
       properties:
         UILaunchStoryboardName: ""
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
