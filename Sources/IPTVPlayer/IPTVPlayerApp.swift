@@ -1,8 +1,13 @@
 import SwiftUI
+import AVFoundation
 
 @main
 struct IPTVPlayerApp: App {
     @StateObject private var store = PlaylistStore()
+    init() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
     var body: some Scene {
         WindowGroup {
             ContentView().environmentObject(store)
@@ -50,12 +55,15 @@ enum M3UParser {
 final class PlaylistStore: ObservableObject {
     @Published var channels: [Channel] = []
     @Published var favourites: Set<String> = []
+    @Published var hiddenChannels: Set<String> = []
+    @Published var hiddenCategories: Set<String> = []
     @Published var loading = false
     @Published var error: String?
     @AppStorage("playlistURL") var playlistURL = ""
     @AppStorage("xtreamServer") var xtreamServer = ""
     @AppStorage("xtreamUsername") var xtreamUsername = ""
     @AppStorage("xtreamPassword") var xtreamPassword = ""
+    @AppStorage("externalEPGURL") var externalEPGURL = ""
 
     var xtreamPlaylistURL: String {
         var server = xtreamServer.trimmingCharacters(in: .whitespaces)
@@ -76,6 +84,10 @@ final class PlaylistStore: ObservableObject {
     init() {
         if let data = UserDefaults.standard.data(forKey: "favourites"),
            let favs = try? JSONDecoder().decode(Set<String>.self, from: data) { favourites = favs }
+        if let data = UserDefaults.standard.data(forKey: "hiddenChannels"),
+           let v = try? JSONDecoder().decode(Set<String>.self, from: data) { hiddenChannels = v }
+        if let data = UserDefaults.standard.data(forKey: "hiddenCategories"),
+           let v = try? JSONDecoder().decode(Set<String>.self, from: data) { hiddenCategories = v }
         if let data = UserDefaults.standard.data(forKey: "channelsCache"),
            let cached = try? JSONDecoder().decode([Channel].self, from: data) { channels = cached }
     }
@@ -83,6 +95,23 @@ final class PlaylistStore: ObservableObject {
         if favourites.contains(c.id) { favourites.remove(c.id) } else { favourites.insert(c.id) }
         if let data = try? JSONEncoder().encode(favourites) {
             UserDefaults.standard.set(data, forKey: "favourites")
+        }
+    }
+    func hideChannel(_ c: Channel) {
+        hiddenChannels.insert(c.id); saveHidden()
+    }
+    func hideCategory(_ g: String) {
+        hiddenCategories.insert(g); saveHidden()
+    }
+    func restoreAllHidden() {
+        hiddenChannels = []; hiddenCategories = []; saveHidden()
+    }
+    private func saveHidden() {
+        if let d = try? JSONEncoder().encode(hiddenChannels) {
+            UserDefaults.standard.set(d, forKey: "hiddenChannels")
+        }
+        if let d = try? JSONEncoder().encode(hiddenCategories) {
+            UserDefaults.standard.set(d, forKey: "hiddenCategories")
         }
     }
     func load() async {

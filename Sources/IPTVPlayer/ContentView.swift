@@ -56,6 +56,8 @@ struct ContentView: View {
 
     var filtered: [Channel] {
         var list = store.channels.filter {
+            !store.hiddenChannels.contains($0.id) &&
+            !store.hiddenCategories.contains($0.group ?? "") &&
             (pane != .favourites || store.favourites.contains($0.id)) &&
             (groupFilter == nil || $0.group == groupFilter) &&
             (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
@@ -64,7 +66,8 @@ struct ContentView: View {
         return list
     }
     var groups: [String] {
-        Array(Set(store.channels.compactMap { $0.group })).sorted()
+        Array(Set(store.channels.compactMap { $0.group }))
+            .filter { !store.hiddenCategories.contains($0) }.sorted()
     }
 
     var body: some View {
@@ -120,7 +123,7 @@ struct ContentView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 14).fill(Color.black)
             if let player {
-                VideoPlayer(player: player)
+                PlayerControllerView(player: player, inline: true)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             } else {
                 VStack(spacing: 8) {
@@ -170,6 +173,11 @@ struct ContentView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.border.opacity(0.5)))
                     .contentShape(Rectangle())
                     .onTapGesture { groupFilter = groupFilter == g ? nil : g; pane = .channels }
+                    .contextMenu {
+                        Button(role: .destructive) { store.hideCategory(g) } label: {
+                            Label("Remove category", systemImage: "eye.slash")
+                        }
+                    }
                 }
             }.padding(.bottom, 12)
         }
@@ -289,6 +297,16 @@ struct ContentView: View {
             .stroke(current?.id == ch.id ? theme.accent : theme.border.opacity(0.5)))
         .contentShape(Rectangle())
         .onTapGesture { play(ch) }
+        .contextMenu {
+            Button(role: .destructive) { store.hideChannel(ch) } label: {
+                Label("Remove channel", systemImage: "eye.slash")
+            }
+            if let g = ch.group {
+                Button(role: .destructive) { store.hideCategory(g) } label: {
+                    Label("Remove category", systemImage: "folder.badge.minus")
+                }
+            }
+        }
     }
 
     func play(_ ch: Channel) {
@@ -325,6 +343,12 @@ struct SettingsView: View {
                     SecureField("Password", text: $store.xtreamPassword)
                     Button("Connect") { Task { await store.loadXtream() } }
                 }
+                Section("External EPG (XMLTV)") {
+                    TextField("EPG URL (.xml or .xml.gz)", text: $store.externalEPGURL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    Text("Leave empty to use your Xtream provider's guide.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("Or M3U playlist") {
                     TextField("M3U playlist URL", text: $store.playlistURL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -333,6 +357,15 @@ struct SettingsView: View {
                     if let e = store.error { Text(e).foregroundStyle(.red) }
                     if !store.channels.isEmpty {
                         Text("\(store.channels.count) channels loaded").foregroundStyle(.secondary)
+                    }
+                }
+                Section("Removed categories & channels") {
+                    Text("\(store.hiddenCategories.count) categories, \(store.hiddenChannels.count) channels removed")
+                        .foregroundStyle(.secondary)
+                    Text("Long-press a category or channel to remove it.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !store.hiddenCategories.isEmpty || !store.hiddenChannels.isEmpty {
+                        Button("Restore all") { store.restoreAllHidden() }
                     }
                 }
                 Section {
@@ -364,15 +397,22 @@ struct EPGView: View {
             .task { await load() }
     }
     func load() async {
-        guard let channel, let tvg = channel.tvgId, !tvg.isEmpty,
-              !store.xtreamServer.isEmpty else {
+        guard let channel, let tvg = channel.tvgId, !tvg.isEmpty else {
             status = "No guide data for this channel."; return
         }
-        var server = store.xtreamServer
-        while server.hasSuffix("/") { server.removeLast() }
-        if !server.hasPrefix("http") { server = "http://" + server }
-        let u = store.xtreamUsername, pw = store.xtreamPassword
-        guard let url = URL(string: "\(server)/xmltv.php?username=\(u)&password=\(pw)") else { return }
+        let urlString: String
+        if !store.externalEPGURL.trimmingCharacters(in: .whitespaces).isEmpty {
+            urlString = store.externalEPGURL.trimmingCharacters(in: .whitespaces)
+        } else {
+            guard !store.xtreamServer.isEmpty else {
+                status = "No guide data for this channel."; return
+            }
+            var server = store.xtreamServer
+            while server.hasSuffix("/") { server.removeLast() }
+            if !server.hasPrefix("http") { server = "http://" + server }
+            urlString = "\(server)/xmltv.php?username=\(store.xtreamUsername)&password=\(store.xtreamPassword)"
+        }
+        guard let url = URL(string: urlString) else { return }
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             let xml = String(decoding: data, as: UTF8.self)
@@ -411,7 +451,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            if let player { VideoPlayer(player: player).ignoresSafeArea() }
+            if let player { PlayerControllerView(player: player, inline: false).ignoresSafeArea() }
             Button { dismiss() } label: {
                 Image(systemName: "xmark.circle.fill").font(.title)
                     .foregroundStyle(.white.opacity(0.85))
@@ -606,5 +646,23 @@ struct SeriesView: View {
             episodes = try await XtreamAPI.episodes(server: store.xtreamServer,
                 user: store.xtreamUsername, pass: store.xtreamPassword, seriesId: item.series_id)
         } catch { status = "Could not load episodes." }
+    }
+}
+
+
+struct PlayerControllerView: UIViewControllerRepresentable {
+    let player: AVPlayer
+    let inline: Bool
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let vc = AVPlayerViewController()
+        vc.player = player
+        vc.showsPlaybackControls = !inline
+        vc.allowsPictureInPicturePlayback = true
+        vc.canStartPictureInPictureAutomaticallyFromInline = true
+        vc.videoGravity = .resizeAspect
+        return vc
+    }
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        if vc.player !== player { vc.player = player }
     }
 }
