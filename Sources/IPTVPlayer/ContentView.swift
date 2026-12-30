@@ -38,13 +38,13 @@ struct Theme: Identifiable {
 
 struct ContentView: View {
     @EnvironmentObject var store: PlaylistStore
-    @AppStorage("theme") private var themeId = "darkBlue"
+    @AppStorage("theme") private var themeId = "metallicSilver"
     private var theme: Theme { Theme.named(themeId) }
     private var bg: Color { theme.bg }
     private var panel: Color { theme.panel }
     private var starColor: Color { theme.accent }
     @State private var search = ""
-    enum Pane { case categories, channels, favourites, settings, epg }
+    enum Pane { case categories, channels, favourites, settings, epg, vod, series }
     @State private var pane: Pane = .categories
     @State private var current: Channel?
     @State private var player: AVPlayer?
@@ -67,11 +67,15 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            bg.ignoresSafeArea()
+            LinearGradient(colors: [theme.panel, bg, theme.panel],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .ignoresSafeArea()
+            Screws().ignoresSafeArea()
             VStack(spacing: 10) {
                 topBar
                 preview
                 lowerPane
+                bottomBar
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
@@ -125,7 +129,9 @@ struct ContentView: View {
             }
         }
         .aspectRatio(16/9, contentMode: .fit)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(theme.border.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(LinearGradient(colors: [.white.opacity(0.85), theme.border, .black.opacity(0.6)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3))
         .onTapGesture { if current != nil { fullscreen = true } }
     }
 
@@ -135,10 +141,12 @@ struct ContentView: View {
             SettingsView()
         case .epg:
             EPGView(channel: current)
-        case .categories:
-            VStack(spacing: 10) { breadcrumb; searchRow; categoryList }
-        case .channels, .favourites:
-            VStack(spacing: 10) { breadcrumb; searchRow; channelList }
+        case .categories, .channels, .favourites:
+            VStack(spacing: 10) { breadcrumb; searchRow; twoColumns }
+        case .vod:
+            VodView { url, title in playURL(url, title: title) }
+        case .series:
+            SeriesView { url, title in playURL(url, title: title) }
         }
     }
 
@@ -159,10 +167,49 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.border.opacity(0.5)))
                     .contentShape(Rectangle())
-                    .onTapGesture { groupFilter = g; pane = .channels }
+                    .onTapGesture { groupFilter = groupFilter == g ? nil : g; pane = .channels }
                 }
             }.padding(.bottom, 12)
         }
+    }
+
+    var twoColumns: some View {
+        HStack(alignment: .top, spacing: 8) {
+            categoryList.frame(width: 118)
+            channelList
+        }
+    }
+
+    var bottomBar: some View {
+        HStack(spacing: 8) {
+            bottomButton("TV", "tv", active: [.categories, .channels, .favourites].contains(pane)) { pane = .channels }
+            bottomButton("VOD", "film", active: pane == .vod) { pane = .vod }
+            bottomButton("SERIES", "rectangle.stack", active: pane == .series) { pane = .series }
+            bottomButton("INFO", "info.circle", active: pane == .settings) { pane = .settings }
+        }
+        .padding(.bottom, 6)
+    }
+    func bottomButton(_ label: String, _ icon: String, active: Bool,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                Text(label).font(.system(size: 12, weight: .bold))
+            }
+            .foregroundStyle(active ? theme.accent : .white.opacity(0.85))
+            .frame(maxWidth: .infinity).padding(.vertical, 9)
+            .background(LinearGradient(colors: [theme.panel, bg],
+                                       startPoint: .top, endPoint: .bottom))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(active ? theme.accent : theme.border.opacity(0.7), lineWidth: active ? 1.6 : 1))
+        }
+    }
+
+    func playURL(_ url: URL, title: String) {
+        player?.pause()
+        let p = AVPlayer(url: url); player = p; p.play()
+        current = Channel(name: title, url: url.absoluteString, logo: nil, group: nil)
     }
 
     var breadcrumb: some View {
@@ -374,5 +421,188 @@ struct PlayerView: View {
             }
         }
         .onDisappear { player?.pause(); player = nil }
+    }
+}
+
+
+struct Screws: View {
+    var body: some View {
+        GeometryReader { geo in
+            ForEach([(14.0, 54.0), (geo.size.width - 14, 54.0),
+                     (14.0, geo.size.height - 14), (geo.size.width - 14, geo.size.height - 14)],
+                    id: \.0) { pos in
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [.white.opacity(0.9), .gray, .black.opacity(0.7)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Rectangle().fill(Color.black.opacity(0.55))
+                        .frame(width: 9, height: 1.6).rotationEffect(.degrees(38))
+                }
+                .frame(width: 13, height: 13)
+                .position(x: pos.0, y: pos.1)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct VodView: View {
+    @EnvironmentObject var store: PlaylistStore
+    let play: (URL, String) -> Void
+    @State private var categories: [XtreamCategory] = []
+    @State private var items: [VodItem] = []
+    @State private var selectedCategory: String?
+    @State private var status = "Loading movies…"
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(categories) { c in
+                        Text(c.category_name).foregroundStyle(.white).font(.system(size: 13))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(selectedCategory == c.category_id ? Color.orange.opacity(0.35) : Color.white.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture { Task { await loadItems(c.category_id) } }
+                    }
+                }
+            }.frame(width: 118)
+            ScrollView {
+                if items.isEmpty { Text(status).foregroundStyle(.gray).padding(.top, 30) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 12) {
+                    ForEach(items) { item in
+                        VStack(spacing: 5) {
+                            if let icon = item.stream_icon, let url = URL(string: icon) {
+                                AsyncImage(url: url) { img in img.resizable().scaledToFill() }
+                                    placeholder: { Color.white.opacity(0.1) }
+                                    .frame(width: 92, height: 132).clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            } else {
+                                RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1))
+                                    .frame(width: 92, height: 132)
+                                    .overlay(Image(systemName: "film").foregroundStyle(.gray))
+                            }
+                            Text(item.name).foregroundStyle(.white).font(.system(size: 12))
+                                .lineLimit(2).multilineTextAlignment(.center)
+                        }
+                        .onTapGesture {
+                            if let url = XtreamAPI.movieURL(server: store.xtreamServer,
+                                user: store.xtreamUsername, pass: store.xtreamPassword, item: item) {
+                                play(url, item.name)
+                            }
+                        }
+                    }
+                }.padding(.bottom, 12)
+            }
+        }
+        .task { await loadCategories() }
+    }
+    func loadCategories() async {
+        do {
+            categories = try await XtreamAPI.vodCategories(server: store.xtreamServer,
+                user: store.xtreamUsername, pass: store.xtreamPassword)
+            if let first = categories.first { await loadItems(first.category_id) }
+            else { status = "No movie categories. Check Xtream login in INFO." }
+        } catch { status = "Could not load movies. Check Xtream login in INFO." }
+    }
+    func loadItems(_ category: String) async {
+        selectedCategory = category; status = "Loading…"
+        do {
+            items = try await XtreamAPI.vodStreams(server: store.xtreamServer,
+                user: store.xtreamUsername, pass: store.xtreamPassword, category: category)
+            if items.isEmpty { status = "No movies in this category." }
+        } catch { status = "Could not load movies." }
+    }
+}
+
+struct SeriesView: View {
+    @EnvironmentObject var store: PlaylistStore
+    let play: (URL, String) -> Void
+    @State private var categories: [XtreamCategory] = []
+    @State private var items: [SeriesItem] = []
+    @State private var episodes: [Episode] = []
+    @State private var selectedCategory: String?
+    @State private var status = "Loading series…"
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(categories) { c in
+                        Text(c.category_name).foregroundStyle(.white).font(.system(size: 13))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(selectedCategory == c.category_id ? Color.orange.opacity(0.35) : Color.white.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture { Task { await loadItems(c.category_id) } }
+                    }
+                }
+            }.frame(width: 118)
+            ScrollView {
+                if !episodes.isEmpty {
+                    Button("‹ Back to series") { episodes = [] }
+                        .foregroundStyle(.orange).padding(.vertical, 6)
+                    LazyVStack(spacing: 6) {
+                        ForEach(episodes) { ep in
+                            HStack {
+                                Image(systemName: "play.circle").foregroundStyle(.orange)
+                                Text(ep.title).foregroundStyle(.white).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(10).background(Color.white.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture {
+                                if let url = XtreamAPI.episodeURL(server: store.xtreamServer,
+                                    user: store.xtreamUsername, pass: store.xtreamPassword, episode: ep) {
+                                    play(url, ep.title)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if items.isEmpty { Text(status).foregroundStyle(.gray).padding(.top, 30) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 12) {
+                        ForEach(items) { item in
+                            VStack(spacing: 5) {
+                                if let cover = item.cover, let url = URL(string: cover) {
+                                    AsyncImage(url: url) { img in img.resizable().scaledToFill() }
+                                        placeholder: { Color.white.opacity(0.1) }
+                                        .frame(width: 92, height: 132).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                } else {
+                                    RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1))
+                                        .frame(width: 92, height: 132)
+                                        .overlay(Image(systemName: "rectangle.stack").foregroundStyle(.gray))
+                                }
+                                Text(item.name).foregroundStyle(.white).font(.system(size: 12))
+                                    .lineLimit(2).multilineTextAlignment(.center)
+                            }
+                            .onTapGesture { Task { await loadEpisodes(item) } }
+                        }
+                    }.padding(.bottom, 12)
+                }
+            }
+        }
+        .task { await loadCategories() }
+    }
+    func loadCategories() async {
+        do {
+            categories = try await XtreamAPI.seriesCategories(server: store.xtreamServer,
+                user: store.xtreamUsername, pass: store.xtreamPassword)
+            if let first = categories.first { await loadItems(first.category_id) }
+            else { status = "No series categories. Check Xtream login in INFO." }
+        } catch { status = "Could not load series. Check Xtream login in INFO." }
+    }
+    func loadItems(_ category: String) async {
+        selectedCategory = category; episodes = []; status = "Loading…"
+        do {
+            items = try await XtreamAPI.series(server: store.xtreamServer,
+                user: store.xtreamUsername, pass: store.xtreamPassword, category: category)
+            if items.isEmpty { status = "No series in this category." }
+        } catch { status = "Could not load series." }
+    }
+    func loadEpisodes(_ item: SeriesItem) async {
+        do {
+            episodes = try await XtreamAPI.episodes(server: store.xtreamServer,
+                user: store.xtreamUsername, pass: store.xtreamPassword, seriesId: item.series_id)
+        } catch { status = "Could not load episodes." }
     }
 }
